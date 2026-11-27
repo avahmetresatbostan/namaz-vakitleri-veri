@@ -1,0 +1,48 @@
+name: Vakitleri çek
+
+on:
+  workflow_dispatch:
+    inputs:
+      kip:
+        description: "kesif (biçim ve kota) ya da tam (bütün vakitler)"
+        required: true
+        default: kesif
+        type: choice
+        options: [kesif, tam]
+  schedule:
+    # Her pazartesi 01:17 UTC (04:17 TSİ); aylık uç ~30 gün verdiği için haftalık yenileme yeterli.
+    - cron: "17 1 * * 1"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: vakitler
+  cancel-in-progress: false
+
+jobs:
+  cek:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Önceki yayını al
+        run: |
+          git fetch --depth=1 origin veri:veri 2>/dev/null && git worktree add onceki veri || echo "önceki yayın yok"
+
+      - name: Vakitleri çek
+        env:
+          AWQAT_EPOSTA: ${{ secrets.AWQAT_EPOSTA }}
+          AWQAT_SIFRE: ${{ secrets.AWQAT_SIFRE }}
+        run: python3 -I vakit_cek.py "${{ github.event.inputs.kip || 'tam' }}"
+
+      - name: Yayımla ('veri' dalı, geçmişsiz tek commit)
+        run: |
+          cd cikti
+          git init -q -b veri
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Vakitler $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" veri

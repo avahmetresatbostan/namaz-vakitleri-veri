@@ -1,6 +1,4 @@
 {
-  "_not": "tam kipinde vakitleri çekilecek yerler. ulkeler: bütün ilçeleri çekilecek ülke kimlikleri (Awqat). ek_ilceler: ayrıca çekilecek ilçe kimlikleri.",
-  "ulkeler": [],
-  "ek_ilceler": [],
-  "calisma_basina_en_fazla": 2000
+ "_not": "calisma_basina_en_fazla: bir çalışmada en çok kaç ilçenin vakti çekilir (güvenlik sınırı).",
+ "calisma_basina_en_fazla": 10000
 }

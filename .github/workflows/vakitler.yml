@@ -4,14 +4,15 @@ on:
   workflow_dispatch:
     inputs:
       kip:
-        description: "kesif (biçim ve kota) ya da tam (bütün vakitler)"
+        description: "kesif (biçim ve kota), dilim (bugünün yedide biri) ya da tam (bütün yerler)"
         required: true
         default: kesif
         type: choice
-        options: [kesif, tam]
+        options: [kesif, dilim, tam]
   schedule:
-    # Her pazartesi 01:17 UTC (04:17 TSİ); aylık uç ~30 gün verdiği için haftalık yenileme yeterli.
-    - cron: "17 1 * * 1"
+    # Her gün 01:17 UTC (04:17 TSİ) yerlerin yedide biri: her yer haftada bir yenilenir.
+    # Aylık uç 32 gün verdiği için elde her zaman en az ~24 günlük vakit olur.
+    - cron: "17 1 * * *"
 
 permissions:
   contents: write
@@ -23,7 +24,7 @@ concurrency:
 jobs:
   cek:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 330
     steps:
       - uses: actions/checkout@v4
 
@@ -35,7 +36,7 @@ jobs:
         env:
           AWQAT_EPOSTA: ${{ secrets.AWQAT_EPOSTA }}
           AWQAT_SIFRE: ${{ secrets.AWQAT_SIFRE }}
-        run: python3 -I vakit_cek.py "${{ github.event.inputs.kip || 'tam' }}"
+        run: python3 -I vakit_cek.py "${{ github.event.inputs.kip || 'dilim' }}"
 
       - name: Yayımla ('veri' dalı, geçmişsiz tek commit)
         run: |

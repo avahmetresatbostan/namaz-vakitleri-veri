@@ -8,7 +8,8 @@ uygulamaları için kendi imkanları ile" barındırmasını öngörür. Bu beti
 
 Kipler:
   kesif  yer listeleri, kota ve birkaç örnek ilçenin aylık vakti (biçimi görmek için)
-  tam    kapsam.json'daki bütün yerlerin aylık vakitleri
+  tam    bütün yerlerin aylık vakitleri (ilk kurulum)
+  dilim  yerlerin yedide biri (kimlik % 7 == haftanın günü); günlük çalışınca her yer haftada bir yenilenir
 
 Çıktı (cikti/ klasörü, 'veri' dalına gönderilir ve GitHub Pages'ten yayımlanır):
   durum.json                      son çalışma özeti (sayılar, kota; gizli bilgi yok)
@@ -29,7 +30,7 @@ from datetime import datetime, timezone
 TABAN = "https://awqatsalah.diyanet.gov.tr"
 CIKTI = "cikti"
 ONCEKI = "onceki"          # önceki çalışmanın 'veri' dalı (varsa); güncellenmeyen dosyalar korunur
-BEKLEME = 0.35             # istekler arası saniye (sisteme yük bindirmemek için)
+BEKLEME = 0.2              # istekler arası saniye (sisteme yük bindirmemek için)
 
 
 class Istemci:
@@ -84,7 +85,8 @@ def yaz(yol, veri):
 
 def yer(o):
     """Yer kaydını sade biçime çevirir (v1/v2 alan adları farklı olabilir)."""
-    d = {"id": o.get("id"), "ad": o.get("name") or o.get("code"), "adEn": o.get("enName") or o.get("code") or o.get("name")}
+    d = {"id": o.get("id"), "ad": o.get("name") or o.get("code"),
+         "adEn": o.get("enName") or o.get("code") or o.get("normalizedName") or o.get("name")}
     if o.get("latitude") is not None:
         d["enlem"], d["boylam"] = o.get("latitude"), o.get("longitude")
     return d
@@ -122,7 +124,7 @@ def main():
     durum = {"kip": kip, "basladi": datetime.now(timezone.utc).isoformat(timespec="seconds"), "hatalar": []}
 
     ulkeler = api.al("/api/Place/Countries") or []
-    iller = api.al("/api/Place/States") or []
+    iller = api.al("/api/v2/Place/States") or []
     ilceler = api.al("/api/v2/Place/Cities") or []
     durum["sayilar"] = {"ulke": len(ulkeler), "il": len(iller), "ilce": len(ilceler)}
     durum["alanlar"] = {"ulke": anahtarlar(ulkeler), "il": anahtarlar(iller), "ilce": anahtarlar(ilceler)}
@@ -149,9 +151,14 @@ def main():
         # Yer listeleri (uygulamadaki şehir seçimi için)
         yaz("yerler/ulkeler.json", [yer(u) for u in ulkeler])
         il_ulke = {}
+        for ilce in ilceler:
+            st, ul = ilce.get("state") or {}, ilce.get("country") or {}
+            if st.get("id") is not None and ul.get("id") is not None:
+                il_ulke[st["id"]] = ul["id"]
         for il in iller:
             ulke_id = (il.get("country") or {}).get("id") or il.get("countryId")
-            il_ulke[il["id"]] = ulke_id
+            if ulke_id is not None:
+                il_ulke[il["id"]] = ulke_id
         ulke_iller, il_ilceler = {}, {}
         for il in iller:
             ulke_iller.setdefault(il_ulke.get(il["id"]), []).append(yer(il))
@@ -165,15 +172,13 @@ def main():
             if il_id is not None:
                 yaz(f"yerler/ilceler/{il_id}.json", liste)
 
-        # Vakitler: kapsamdaki ülkelerin bütün ilçeleri + ek ilçeler
-        ulke_kumesi = set(kapsam.get("ulkeler", []))
-        hedef = []
-        for ilce in ilceler:
-            il_id = (ilce.get("state") or {}).get("id") or ilce.get("stateId")
-            if il_ulke.get(il_id) in ulke_kumesi:
-                hedef.append(ilce["id"])
-        hedef += [i for i in kapsam.get("ek_ilceler", []) if i not in hedef]
-        sinir = int(kapsam.get("calisma_basina_en_fazla", 2000))
+        # Vakitler: bütün ilçeler (tam) ya da bugünün dilimi (dilim)
+        hedef = sorted(ilce["id"] for ilce in ilceler)
+        if kip == "dilim":
+            gun = datetime.now(timezone.utc).weekday()
+            hedef = [i for i in hedef if i % 7 == gun]
+            durum["dilim"] = gun
+        sinir = int(kapsam.get("calisma_basina_en_fazla", 10000))
         simdi = datetime.now(timezone.utc).isoformat(timespec="seconds")
         basarili = 0
         for ilce_id in hedef[:sinir]:
@@ -183,7 +188,7 @@ def main():
                 basarili += 1
             except Exception as e:  # noqa: BLE001
                 durum["hatalar"].append(str(e))
-                if len(durum["hatalar"]) > 25:
+                if len(durum["hatalar"]) > 50:
                     durum["hatalar"].append("Çok fazla hata; çalışma durduruldu.")
                     break
         durum["vakit"] = {"hedef": len(hedef), "basarili": basarili}
